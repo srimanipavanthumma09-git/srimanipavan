@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Airbus Database — Clean Storage</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <style>
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      background: linear-gradient(135deg,#0b0c10,#1f2833);
+      color: #fff;
+      padding: 20px;
+      line-height: 1.4;
+    }
+    h1 { color: #66fcf1; margin: 0 0 8px 0; }
+    .form-row { margin: 6px 0; display:flex; gap:8px; flex-wrap:wrap; }
+    input, select, button {
+      padding:8px;
+      border-radius:6px;
+      border:none;
+      min-width:120px;
+    }
+    input[type="number"] { max-width:140px; }
+    button { background:#45a29e; color:#000; cursor:pointer; }
+    button.secondary { background:#222; color:#66fcf1; border:1px solid #45a29e; }
+    button.danger { background:#ff6b6b; color:#fff; }
+    table { width:100%; border-collapse:collapse; margin-top:14px; font-size:14px; }
+    th, td { padding:8px; border:1px solid #45a29e; text-align:center; }
+    th { background:#1f2833; color:#66fcf1; }
+    td { background:#0b0c10; }
+    .small { font-size:13px; color:#c7f9f2; }
+    .controls { margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; }
+    .notice { margin-top:8px; color:#ffd; }
+  </style>
+</head>
+<body>
+  <h1>Airbus Company Database</h1>
+
+  <div>
+    <h3 class="small">Add New Aircraft</h3>
+    <div class="form-row">
+      <input id="model" type="text" placeholder="Model (e.g. A320neo)">
+      <input id="capacity" type="number" placeholder="Capacity">
+      <input id="range" type="text" placeholder="Range (km)">
+      <input id="year" type="number" placeholder="Year Introduced">
+      <input id="engines" type="text" placeholder="Engines">
+      <select id="category">
+        <option value="">Category</option>
+        <option>Narrow-body</option>
+        <option>Wide-body</option>
+        <option>Jumbo</option>
+        <option>Regional</option>
+      </select>
+      <input id="country" type="text" placeholder="Country">
+      <input id="orders" type="number" placeholder="Orders" min="0">
+      <input id="manufactured" type="number" placeholder="Manufactured" min="0">
+      <input id="delivered" type="number" placeholder="Delivered" min="0">
+    </div>
+
+    <div class="controls">
+      <button onclick="addAircraft()">Add Aircraft</button>
+      <button class="secondary" onclick="cleanInvalidEntries()">Clean invalid entries</button>
+      <button class="danger" onclick="resetDatabase()">Reset Database</button>
+    </div>
+
+    <div class="notice small">
+      Tip: The app will automatically remove previously saved records that are missing required fields or contain invalid numbers.
+    </div>
+  </div>
+
+  <h3 style="margin-top:18px">Stored Aircrafts</h3>
+  <table id="aircraftTable" aria-live="polite">
+    <thead>
+      <tr>
+        <th>Model</th><th>Capacity</th><th>Range</th><th>Year</th><th>Engines</th>
+        <th>Category</th><th>Country</th><th>Orders</th><th>Manufactured</th>
+        <th>Delivered</th><th>Pending</th><th>Last Order Date</th>
+      </tr>
+    </thead>
+    <tbody id="aircraftBody">
+      <!-- rows inserted here -->
+    </tbody>
+  </table>
+
+  <script>
+    // ---------- Utility: clean stored data ----------
+    function cleanStoredDataOnLoad() {
+      const raw = localStorage.getItem("aircrafts");
+      if (!raw) {
+        localStorage.setItem("aircrafts", JSON.stringify([]));
+        return;
+      }
+
+      try {
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) {
+          localStorage.setItem("aircrafts", JSON.stringify([]));
+          return;
+        }
+
+        const cleaned = parsed.filter(item => {
+          if (!item || typeof item !== 'object') return false;
+
+          // required string fields
+          const requiredStrings = ['model','range','engines','category','country','lastOrder'];
+          for (const key of requiredStrings) {
+            if (!(key in item)) return false;
+            if (typeof item[key] !== 'string') return false;
+            if (item[key].trim() === '') return false;
+            if (item[key] === 'undefined' || item[key] === 'null') return false;
+          }
+
+          // required numeric fields
+          const requiredNums = ['capacity','year','orders','manufactured','delivered'];
+          for (const key of requiredNums) {
+            if (!(key in item)) return false;
+            // allow numeric strings but ensure they convert to a valid number
+            const n = Number(item[key]);
+            if (!isFinite(n)) return false;
+          }
+
+          // lastOrder must be a valid date string
+          const date = new Date(item.lastOrder);
+          if (isNaN(date.getTime())) return false;
+
+          return true;
+        });
+
+        // If cleaning removed some items, overwrite storage with cleaned data
+        if (cleaned.length !== parsed.length) {
+          console.info("Cleaned invalid entries from localStorage (removed " + (parsed.length - cleaned.length) + " item(s)).");
+        }
+        localStorage.setItem("aircrafts", JSON.stringify(cleaned));
+      } catch (e) {
+        // if stored data is corrupted, reset to empty array
+        console.warn("localStorage parse error; resetting aircrafts to empty array.", e);
+        localStorage.setItem("aircrafts", JSON.stringify([]));
+      }
+    }
+
+    // ---------- Public manual clean (button) ----------
+    function cleanInvalidEntries() {
+      if (!confirm("This will scan and remove any invalid/undefined stored records. Continue?")) return;
+      cleanStoredDataOnLoad();
+      showAircrafts();
+      alert("Invalid entries removed (if any).");
+    }
+
+    // ---------- Reset DB ----------
+    function resetDatabase() {
+      if (!confirm("⚠️ Are you sure you want to clear ALL aircraft data?")) return;
+      localStorage.setItem("aircrafts", JSON.stringify([]));
+      showAircrafts();
+    }
+
+    // ---------- Add aircraft ----------
+    function addAircraft() {
+      const model = document.getElementById("model").value.trim();
+      const capacity = Number(document.getElementById("capacity").value);
+      const range = document.getElementById("range").value.trim();
+      const year = Number(document.getElementById("year").value);
+      const engines = document.getElementById("engines").value.trim();
+      const category = document.getElementById("category").value.trim();
+      const country = document.getElementById("country").value.trim();
+      const orders = Number(document.getElementById("orders").value);
+      const manufactured = Number(document.getElementById("manufactured").value);
+      const delivered = Number(document.getElementById("delivered").value);
+
+      // Validation: ensure required and numeric fields valid
+      if (!model || !range || !engines || !category || !country) {
+        alert("Please fill in all text fields (model, range, engines, category, country).");
+        return;
+      }
+      if (![capacity, year, orders, manufactured, delivered].every(n => Number.isFinite(n))) {
+        alert("Please fill numeric fields (capacity, year, orders, manufactured, delivered) with valid numbers.");
+        return;
+      }
+      if (capacity < 0 || year < 0 || orders < 0 || manufactured < 0 || delivered < 0) {
+        alert("Numbers must be 0 or greater.");
+        return;
+      }
+      // Optional: basic consistency check
+      if (manufactured > orders || delivered > manufactured) {
+        const ok = confirm("Manufactured > Orders or Delivered > Manufactured detected. Do you want to proceed anyway?");
+        if (!ok) return;
+      }
+
+      // Prepare record and store
+      const today = new Date().toISOString().split("T")[0];
+      const record = {
+        model,
+        capacity: Number(capacity),
+        range,
+        year: Number(year),
+        engines,
+        category,
+        country,
+        orders: Number(orders),
+        manufactured: Number(manufactured),
+        delivered: Number(delivered),
+        lastOrder: today
+      };
+
+      const list = JSON.parse(localStorage.getItem("aircrafts")) || [];
+      list.push(record);
+      localStorage.setItem("aircrafts", JSON.stringify(list));
+      clearForm();
+      showAircrafts();
+    }
+
+    function clearForm() {
+      ["model","capacity","range","year","engines","category","country","orders","manufactured","delivered"]
+      .forEach(id => { const el = document.getElementById(id); if (el) el.value = ""; });
+    }
+
+    // ---------- Render table ----------
+    function showAircrafts() {
+      const tbody = document.getElementById("aircraftBody");
+      const aircrafts = JSON.parse(localStorage.getItem("aircrafts")) || [];
+      tbody.innerHTML = "";
+
+      if (aircrafts.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="12" class="small">No records yet — add aircrafts using the form above.</td></tr>`;
+        return;
+      }
+
+      aircrafts.forEach(a => {
+        const pending = Number(a.orders) - Number(a.delivered);
+        const row = document.createElement("tr");
+        row.innerHTML = `
+          <td>${escapeHtml(String(a.model))}</td>
+          <td>${escapeHtml(String(a.capacity))}</td>
+          <td>${escapeHtml(String(a.range))}</td>
+          <td>${escapeHtml(String(a.year))}</td>
+          <td>${escapeHtml(String(a.engines))}</td>
+          <td>${escapeHtml(String(a.category))}</td>
+          <td>${escapeHtml(String(a.country))}</td>
+          <td>${escapeHtml(String(a.orders))}</td>
+          <td>${escapeHtml(String(a.manufactured))}</td>
+          <td>${escapeHtml(String(a.delivered))}</td>
+          <td>${escapeHtml(String(pending))}</td>
+          <td>${escapeHtml(String(a.lastOrder))}</td>
+        `;
+        tbody.appendChild(row);
+      });
+    }
+
+    // very small HTML escape to avoid accidental injection when showing values
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    // ---------- Start: clean then show ----------
+    cleanStoredDataOnLoad();
+    showAircrafts();
+
+    // expose helpers to console for debugging if needed
+    window._cleanStoredDataOnLoad = cleanStoredDataOnLoad;
+    window._showAircrafts = showAircrafts;
+    window._dump = () => JSON.parse(localStorage.getItem("aircrafts") || "[]");
+  </script>
+</body>
+</html>
